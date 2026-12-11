@@ -1,0 +1,132 @@
+name: Gerar APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Montar o projeto Android
+        run: |
+          mkdir -p proj/app/src/main/java/com/financehub/app proj/app/src/main/assets
+          mkdir -p proj/app/src/main/res/drawable proj/app/src/main/res/drawable-v26 proj/app/src/main/res/values
+          cp MainActivity.java proj/app/src/main/java/com/financehub/app/
+          cp index.html proj/app/src/main/assets/
+
+          cat > proj/settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'FinanceHub'
+          include ':app'
+          X
+
+          cat > proj/build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          X
+
+          cat > proj/app/build.gradle <<'X'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.financehub.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.financehub.app'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
+                  versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+              }
+              signingConfigs {
+                  fixa {
+                      storeFile file('chave.p12')
+                      storeType 'pkcs12'
+                      storePassword 'financehub'
+                      keyAlias 'financehub'
+                      keyPassword 'financehub'
+                  }
+              }
+              buildTypes {
+                  debug { signingConfig signingConfigs.fixa }
+              }
+          }
+          X
+
+          cat > proj/app/src/main/AndroidManifest.xml <<'X'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="FinanceHub"
+                  android:icon="@drawable/icone"
+                  android:allowBackup="true"
+                  android:theme="@style/App">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          X
+
+          cat > proj/app/src/main/res/values/styles.xml <<'X'
+          <resources>
+              <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:colorAccent">#3d5afe</item>
+              </style>
+              <color name="fundo">#3d5afe</color>
+          </resources>
+          X
+
+          cat > proj/app/src/main/res/drawable/marca.xml <<'X'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#ffffff" android:pathData="M33,58h10v18h-10z M49,44h10v32h-10z M65,32h10v44h-10z" />
+          </vector>
+          X
+
+          cat > proj/app/src/main/res/drawable/icone.xml <<'X'
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item><shape android:shape="oval"><solid android:color="#3d5afe" /></shape></item>
+              <item android:drawable="@drawable/marca" />
+          </layer-list>
+          X
+
+          cat > proj/app/src/main/res/drawable-v26/icone.xml <<'X'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/fundo" />
+              <foreground android:drawable="@drawable/marca" />
+          </adaptive-icon>
+          X
+
+          # Chave fixa: sem ela o Android não deixa atualizar o app sem desinstalar (e perder os dados)
+          echo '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' | base64 -d > proj/app/chave.p12
+
+      - name: Compilar
+        run: gradle -p proj assembleDebug --no-daemon
+
+      - name: Renomear APK
+        run: cp proj/app/build/outputs/apk/debug/app-debug.apk FinanceHub.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FinanceHub
+          path: FinanceHub.apk
